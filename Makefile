@@ -3,10 +3,14 @@
 # bridge syntax parse only, no Docker.
 INFRA ?= ../infrastructure
 
-.PHONY: check test
+.PHONY: check test ship
 
 check:
 	$(INFRA)/ci-local/run.sh .
+
+# Pins the CI-built bridge image, earns the CI receipt, promotes; asks before each push.
+ship:
+	python3 $(INFRA)/scripts/ship.py --repo .
 
 test:
 	npm run lint

@@ -25,7 +25,8 @@ a push: the reconciler checks a commit's signature, never whether it passed.
   throwaway Postgres for the bridge — see [`bridge/README.md`](bridge/README.md))
 - **The bridge** is a container on PC-1, deployed separately from this page. Pushing here does NOT
   deploy it: `build.yml` builds its image to GHCR, `docker-compose.yml` pins that image's digest, and
-  promoting the pinning commit (`infrastructure` `scripts/promote.py intake-bridge`) deploys it.
+  promoting the pinning commit deploys it: `make ship` pins the built digest, earns the CI receipt and
+  promotes (`scripts/promote.py intake-bridge`), asking before each signed push.
   Locally, `docker-compose.dev.yml` builds it from the checkout instead.
 
 ### 🔺 CSS and JS can be a deploy out of step with each other — style defensively
