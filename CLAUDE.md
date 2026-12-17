@@ -11,7 +11,7 @@ make check            # the whole CI gate (ci.yml) through ../infrastructure/ci-
 make test             # fast native loop: npm run lint + node --check of the bridge, no Docker
 npm run lint          # ESLint + Stylelint + HTMLHint
 npm run format        # Prettier
-npm run docker:up     # Serve on localhost:8080 (`docker compose --profile dev up --build`)
+npm run docker:up     # Serve on localhost:8080, bridge built from the checkout (docker-compose.dev.yml)
 ```
 
 `ci.yml` is the one definition of the gate; `make check` runs it rather than copying it. Run it before
@@ -21,7 +21,7 @@ a push: the reconciler checks a commit's signature, never whether it passed.
 
 - **Production**: GitHub Pages — auto-deployed via `.github/workflows/deploy-pages.yml` on push to `main`
 - **Live URL**: https://hr-datalab-ai-sustech.github.io/datalab-pages-intakeform/
-- **Local**: `docker compose --profile dev up` on localhost:8080 (the `dev` profile also starts a
+- **Local**: `npm run docker:up` on localhost:8080 (the `dev` profile also starts a
   throwaway Postgres for the bridge — see [`bridge/README.md`](bridge/README.md))
 - **The bridge** is a container on PC-1, deployed separately from this page. Pushing here does NOT
   deploy it: `build.yml` builds its image to GHCR, `docker-compose.yml` pins that image's digest, and

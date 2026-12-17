@@ -3,4 +3,6 @@
 # docker-compose.yml alone, and a host must not build.
 services:
   bridge:
+    # A local tag replaces the pinned digest: compose refuses to build into a digest reference.
+    image: intake-bridge:dev
     build: ./bridge

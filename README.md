@@ -33,7 +33,7 @@ https://hr-datalab-ai-sustech.github.io/datalab-pages-intakeform/
 ### Using Docker (local development)
 
 ```bash
-docker compose --profile dev up --build
+docker compose -f docker-compose.yml -f docker-compose.dev.yml --profile dev up --build
 ```
 
 Open [http://localhost:8080](http://localhost:8080) in your browser.
