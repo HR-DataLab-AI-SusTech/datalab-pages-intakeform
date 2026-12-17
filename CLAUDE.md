@@ -24,7 +24,9 @@ a push: the reconciler checks a commit's signature, never whether it passed.
 - **Local**: `docker compose --profile dev up` on localhost:8080 (the `dev` profile also starts a
   throwaway Postgres for the bridge — see [`bridge/README.md`](bridge/README.md))
 - **The bridge** is a container on PC-1, deployed separately from this page. Pushing here does NOT
-  deploy it.
+  deploy it: `build.yml` builds its image to GHCR, `docker-compose.yml` pins that image's digest, and
+  promoting the pinning commit (`infrastructure` `scripts/promote.py intake-bridge`) deploys it.
+  Locally, `docker-compose.dev.yml` builds it from the checkout instead.
 
 ### 🔺 CSS and JS can be a deploy out of step with each other — style defensively
 

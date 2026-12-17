@@ -26,7 +26,7 @@ FORM_CONFIG_URL=file-does-not-matter-locally    # fetch fails, falls back to the
 EOF
 
 # 3. up. MESH_IP is required by the compose file; locally it is just a bind address.
-MESH_IP=127.0.0.1 docker compose --profile dev up --build
+MESH_IP=127.0.0.1 docker compose -f docker-compose.yml -f docker-compose.dev.yml --profile dev up --build
 ```
 
 Then:

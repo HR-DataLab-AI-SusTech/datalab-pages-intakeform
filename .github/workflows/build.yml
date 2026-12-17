@@ -1,0 +1,49 @@
+name: build
+# Builds the bridge image and pushes it to GHCR. PC-1 only pulls: docker-compose.yml pins the image by
+# digest, and promoting that commit (infrastructure scripts/promote.py intake-bridge) deploys it. Nothing
+# deploys when this runs. A host that builds its own image keeps running the old one after a source
+# change while the reconciler reports "converged" — the failure this build exists to remove.
+on:
+  push:
+    paths:
+      - bridge/Dockerfile
+      - bridge/package.json
+      - bridge/package-lock.json
+      - bridge/server.js
+      - bridge/schema.sql
+      - .github/workflows/build.yml
+  workflow_dispatch: {}
+
+permissions:
+  contents: read
+  packages: write
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  image:
+    # GitHub-hosted, like ci.yml: this repo is not on the lab runner's allowlist (infrastructure
+    # ansible/roles/gh_runner, gh_runner_repos).
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - id: build
+        uses: docker/build-push-action@v7
+        with:
+          context: ./bridge
+          push: true
+          # `sha-<commit>` lets the pin step find this build by the commit it came from.
+          tags: ghcr.io/hr-datalab-ai-sustech/intake-bridge:sha-${{ github.sha }}
+          # PC-1 is the only host that runs it. A multi-arch index would double metered storage.
+          platforms: linux/amd64
+          # Keeps the manifest a plain image, so the digest is the one a plain `docker pull` resolves.
+          provenance: false
+      - name: The digest to pin
+        run: echo "ghcr.io/hr-datalab-ai-sustech/intake-bridge@${{ steps.build.outputs.digest }}" | tee -a "$GITHUB_STEP_SUMMARY"

@@ -1,0 +1,6 @@
+# Local development only (`npm run docker:up`): builds the bridge from this checkout instead of pulling
+# the CI-built image docker-compose.yml pins. Never used on a host — the reconciler reads
+# docker-compose.yml alone, and a host must not build.
+services:
+  bridge:
+    build: ./bridge
