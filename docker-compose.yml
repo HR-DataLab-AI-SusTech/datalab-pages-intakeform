@@ -43,7 +43,9 @@ services:
   # REST + MCP bridge for the intake form. Postgres (the `intake` database) lives on another
   # host — see central-database — so there is nothing here for this service to depend_on.
   bridge:
-    build: ./bridge
+    # Built by .github/workflows/build.yml from bridge/ at b49cde6; the host only pulls. Locally,
+    # docker-compose.dev.yml builds it from the checkout instead.
+    image: ghcr.io/hr-datalab-ai-sustech/intake-bridge@sha256:75308551ea2b706234e43fe2cd09c0510289cefeba73e34c2bcc9186f2f5a3ba
     restart: unless-stopped
     # 🔺 ONE env file, at the repo ROOT, and it has to be here rather than under bridge/.
     # Compose reads `.env` NEXT TO THE COMPOSE FILE for ${VAR} interpolation — that is what fills the
