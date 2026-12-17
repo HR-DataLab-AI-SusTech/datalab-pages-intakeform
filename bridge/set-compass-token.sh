@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Install the Compass write token into env.sops — the last step between a submitted intake being
-# SAVED and being FILED. Until this runs, submit_intake stores the answers and opens no PR, so
+# Check the Compass write token before it goes into OpenBao — the last step between a submitted intake
+# being SAVED and being FILED. Until this runs, submit_intake stores the answers and opens no PR, so
 # nobody is notified; the bridge says so in its startup line and in the tool result.
 #
 #   ./bridge/set-compass-token.sh            # prompts, input hidden
@@ -8,9 +8,9 @@
 #
 # 🔺 THE TOKEN IS NEVER AN ARGUMENT AND IS NEVER PRINTED. Passing a secret as argv puts it in the
 # process list and in shell history; this reads stdin instead. Nothing here echoes the value, and
-# `sops set` rewrites one key without rendering the other seven. What you see is pass/fail only.
+# nothing here stores it. What you see is pass/fail only.
 #
-# ⚠️ It PROVES the token before storing it. A token that cannot write is worse than none: the
+# ⚠️ It PROVES the token before you store it. A token that cannot write is worse than none: the
 # bridge would attempt a PR on every submit, fail, and fall back to the same silent
 # saved-not-filed state — but now with an error nobody reads instead of an honest "no token".
 set -euo pipefail
@@ -19,13 +19,7 @@ cd "$(dirname "$0")/.."
 REPO="HR-DataLab-AI-SusTech/compass"
 die() { echo "ERROR: $*" >&2; exit 1; }
 
-command -v sops >/dev/null || die "sops not installed"
 command -v jq   >/dev/null || die "jq not installed"
-[ -f env.sops ] || die "env.sops not found — run this from the repo"
-
-# macOS: the default age key path is not where sops looks. Harmless if already exported.
-export SOPS_AGE_KEY_FILE="${SOPS_AGE_KEY_FILE:-$HOME/.config/sops/age/keys.txt}"
-[ -f "$SOPS_AGE_KEY_FILE" ] || die "no age key at $SOPS_AGE_KEY_FILE — sops cannot re-encrypt"
 
 if [ -t 0 ]; then
   printf 'Compass token (input hidden): ' >&2
@@ -59,24 +53,14 @@ push="$(printf '%s' "$resp" | jq -r '.permissions.push // false')"
 
 echo "  ✓ token verified: can write to $name"
 
-# ── Store it ─────────────────────────────────────────────────────────────────────────────────
-sops set --input-type dotenv --output-type dotenv env.sops \
-  '["COMPASS_GITHUB_TOKEN"]' "$(jq -Rn --arg t "$TOKEN" '$t')" >/dev/null
 unset TOKEN
-
-enc="$(grep -c '^COMPASS_GITHUB_TOKEN=ENC\[' env.sops || true)"
-[ "$enc" = "1" ] || die "env.sops does not show COMPASS_GITHUB_TOKEN as encrypted — check it"
-plain="$(grep -cE '^[A-Z_]+=[^E]' env.sops || true)"
-[ "$plain" = "0" ] || die "$plain key(s) look unencrypted in env.sops — do NOT commit"
-
-echo "  ✓ stored encrypted in env.sops ($(grep -c '^[A-Z_]*=ENC\[' env.sops) keys, 0 in the clear)"
 cat <<'NEXT'
 
-  Next, and none of it is automatic:
-    git commit -am 'compass token: enable review-queue PR filing' && git push
-    ssh datalab-ubuntu-1 'cd ~/intake-bridge && git pull --ff-only && docker compose up -d --build'
-
-  Then confirm the bridge agrees — its startup line is the honest one:
-    ssh datalab-ubuntu-1 'docker logs --tail 1 intake-bridge-bridge-1'
-    #   want: "compass PR filing enabled"   (not "disabled (no COMPASS_GITHUB_TOKEN)")
+  Next. Nothing is stored yet, and none of it is automatic:
+    1. In Compass, add a secrets/README.md row for COMPASS_GITHUB_TOKEN (openbao:stacks/intake-bridge),
+       then, as a person at a terminal:  python3 scripts/secret.py set <id>
+       It reaches the host within one reconcile tick (Compass ADR-0054): no commit, no promotion.
+    2. Confirm the bridge agrees — its startup line is the honest one:
+         ssh datalab-ubuntu-1 'docker logs --tail 1 intake-bridge-bridge-1'
+         #   want: "compass PR filing enabled"   (not "disabled (no COMPASS_GITHUB_TOKEN)")
 NEXT

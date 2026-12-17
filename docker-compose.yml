@@ -50,7 +50,7 @@ services:
     # ${MESH_IP} in `ports:` below. An env_file somewhere else supplies the container's runtime
     # environment but is invisible to interpolation, so splitting the two makes compose abort with
     # "required variable MESH_IP is missing a value" while the variable plainly exists. Hit on the
-    # first real deploy, 2026-08-27. It also matches the reconciler's rule that env_sops renders next
+    # first real deploy, 2026-08-27. It also matches the reconciler's rule that it renders .env next
     # to the compose file. Schema (no values): bridge/.env.example.
     env_file: .env
     environment:
