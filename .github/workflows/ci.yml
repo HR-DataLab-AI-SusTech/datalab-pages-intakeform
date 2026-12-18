@@ -57,6 +57,12 @@ jobs:
           [ -n "$files" ] || { echo "❌ no bridge sources found — did the layout change?"; exit 1; }
           for f in $files; do node --check "$f" && echo "  ok  $f"; done
 
+      - name: told to stop, the bridge still answers the request in progress
+        run: |
+          set -eu
+          npm ci --prefix bridge --omit=dev --no-audit --no-fund
+          node bridge/stop-test.mjs
+
       - name: shellcheck, and there is something to check
         run: |
           set -eu

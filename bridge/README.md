@@ -83,6 +83,10 @@ node mcp-conformance.mjs http://127.0.0.1:3458/mcp   # all properties hold
 node mcp-conformance.mjs http://127.0.0.1:3459/mcp   # FAILED — 17 properties
 ```
 
+**A deploy does not cut a submission off.** Told to stop, the bridge refuses new connections (the
+tunnel's `hold` proxy keeps those waiting for up to 30 s), finishes the requests in progress, for 25 s at
+most, and exits. Test: `npm ci --prefix bridge && node bridge/stop-test.mjs`.
+
 ## 🔺 Two listeners, and why
 
 `intake.twinhub.nl` was a **private** (mesh-only) NetBird service until 2026-08-28. Publishing it —

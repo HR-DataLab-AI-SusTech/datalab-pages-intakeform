@@ -799,7 +799,8 @@ function readBody(req) {
   return new Promise((resolve, reject) => {
     let body = "";
     req.setEncoding("utf8");
-    req.on("data", (c) => { body += c; if (body.length > 2e6) req.destroy(); });
+    // With an error, or neither `end` nor `error` follows and the handler waits for ever.
+    req.on("data", (c) => { body += c; if (body.length > 2e6) req.destroy(new Error("body over 2 MB")); });
     req.on("end", () => resolve(body));
     req.on("error", reject);
   });
@@ -971,15 +972,68 @@ function makeHandler({ publicFacing }) {
   };
 }
 
-const srv = http.createServer(makeHandler({ publicFacing: false }));
+/** The answers being worked on. stop() waits for this, not for sockets: a visitor who closes the tab
+ *  mid-submission takes the socket along while the pull request is still being opened. */
+const inProgress = new Set();
+let stopping = false;
+const servers = [];
+function createListener(options) {
+  const handle = makeHandler(options);
+  const server = http.createServer(async (req, res) => {
+    inProgress.add(res);
+    if (stopping) res.setHeader("Connection", "close");
+    try { await handle(req, res); } finally { inProgress.delete(res); }
+  });
+  servers.push(server);
+  return server;
+}
+
+const srv = createListener({ publicFacing: false });
 srv.listen(PORT, () => console.log(
   `bridge: listening on :${srv.address().port} (mesh, all routes), form schema ${FORM_CONFIG_PATH}, ` +
   `compass PR filing ${COMPASS_TOKEN ? "enabled" : "disabled (no COMPASS_GITHUB_TOKEN)"}`,
 ));
 
 if (PUBLIC_PORT) {
-  const pubSrv = http.createServer(makeHandler({ publicFacing: true }));
+  const pubSrv = createListener({ publicFacing: true });
   pubSrv.listen(PUBLIC_PORT, () => console.log(
     `bridge: listening on :${pubSrv.address().port} (internet-facing via NetBird, /mcp refused)`,
   ));
 }
+
+/* 🔺 A DEPLOY STOPS THIS PROCESS, AND A SUBMISSION MAY BE HALFWAY. As a container's first process Node
+ * ignores SIGTERM unless it handles it, so every stop took Docker's whole grace period and then cut off
+ * whatever was running: a submission writes to Postgres and opens a pull request on GitHub. So: take no
+ * new connections (the tunnel's proxy holds those for up to 30 s), finish what is in progress, then go.
+ * docker-compose.yml's stop_grace_period (30 s) is longer than the limit here, and the limit is shorter than
+ * the proxy's wait. Test: stop-test.mjs. */
+const STOP_LIMIT_MS = 25_000;
+async function stop(signal) {
+  if (stopping) return;
+  stopping = true;
+  console.log(`bridge: ${signal}, finishing ${inProgress.size} request(s) in progress`);
+  setTimeout(() => {
+    console.log(`bridge: WARNING stopped with ${inProgress.size} request(s) still in progress`);
+    process.exit(1);
+  }, STOP_LIMIT_MS).unref();
+  try {
+    // Their connections end with the answer, so no client sends its next request down a closing one.
+    for (const res of inProgress) if (!res.headersSent) res.setHeader("Connection", "close");
+    const closed = Promise.all(servers.map((s) => new Promise((resolve) => { s.close(resolve); })));
+    setInterval(() => servers.forEach((s) => s.closeIdleConnections()), 100).unref();
+    do {
+      while (inProgress.size) await sleep(50);
+      // Let the last answers leave and a request that was just arriving start; a connection that
+      // never says anything is not waited for longer than this.
+      await Promise.race([closed, sleep(1000)]);
+    } while (inProgress.size);
+    servers.forEach((s) => s.closeAllConnections());
+    await pool.end();
+    process.exit(0);
+  } catch (e) {
+    console.log(`bridge: WARNING stopping failed: ${e && e.message}`);
+    process.exit(1);
+  }
+}
+process.on("SIGTERM", stop);
+process.on("SIGINT", stop);
