@@ -43,12 +43,15 @@ services:
   # REST + MCP bridge for the intake form. Postgres (the `intake` database) lives on another
   # host — see central-database — so there is nothing here for this service to depend_on.
   bridge:
-    # Built by .github/workflows/build.yml from bridge/ at b49cde6; the host only pulls. Locally,
+    # Built by .github/workflows/build.yml from bridge/; the host only pulls. Locally,
     # docker-compose.dev.yml builds it from the checkout instead.
     image: ghcr.io/hr-datalab-ai-sustech/intake-bridge@sha256:fc271fba2236d5de1a14c3d9de8c7743186f6cb1bb21921959bee45c5c38016c
     restart: unless-stopped
     # Longer than the 25 s the bridge gives a submission in progress to finish (bridge/server.js, stop()).
     stop_grace_period: 30s
+    # Docker's init as the first process: a stop that arrives before Node has set its handler up (a deploy
+    # that starts and stops it within a second) is otherwise ignored for the whole 30 s.
+    init: true
     # 🔺 ONE env file, at the repo ROOT, and it has to be here rather than under bridge/.
     # Compose reads `.env` NEXT TO THE COMPOSE FILE for ${VAR} interpolation — that is what fills the
     # ${MESH_IP} in `ports:` below. An env_file somewhere else supplies the container's runtime
