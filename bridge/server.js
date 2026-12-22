@@ -20,6 +20,7 @@
 const http = require("node:http");
 const crypto = require("node:crypto");
 const fs = require("node:fs");
+const net = require("node:net");
 const { Pool } = require("pg");
 
 const PORT = Number(process.env.BRIDGE_PORT || 3458);
@@ -33,12 +34,12 @@ const PORT = Number(process.env.BRIDGE_PORT || 3458);
  * returns every user's intakes, project names and submitter email addresses included.
  *
  * So the internet-facing listener serves the BROWSER routes only and 404s `/mcp`, while PORT stays
- * mesh-only and unchanged. NetBird publishes PUBLIC_PORT; LibreChat and Claude Code keep talking to
+ * mesh-only and unchanged. The Cloudflare Tunnel publishes PUBLIC_PORT; LibreChat and Claude Code keep talking to
  * PORT over the mesh and needed no change for this.
  *
- * ⚠️ NOT solvable by inspecting the request. `clientIp()` trusts `X-Forwarded-For`, which is fine
- * for rate limiting (worst case: self-inflicted) and unfit for authorization, because a client can
- * set it. A separate socket cannot be spoofed. Set BRIDGE_PUBLIC_PORT=0 to run mesh-only again.
+ * ⚠️ NOT solvable by inspecting the request: a header says who asks only as far as whoever set it is
+ * trusted (`clientIp()`), fine for rate limiting and unfit for authorization. A separate socket
+ * cannot be spoofed. Set BRIDGE_PUBLIC_PORT=0 to run mesh-only again.
  */
 const PUBLIC_PORT = Number(process.env.BRIDGE_PUBLIC_PORT ?? 3459);
 const DATABASE_URL = process.env.INTAKE_DATABASE_URL || "";
@@ -211,6 +212,7 @@ function safeEqual(received, expected) {
  * public port, so limiting only one of the two doors would leave the other wide open).
  */
 const RATE_LIMIT_MAX = 5;
+const SITE_LIMIT_MAX = 20; // a whole IPv6 /48: `clientSite()`
 const RATE_LIMIT_WINDOW_MS = 10 * 60 * 1000;
 const rateLimitMap = new Map(); // ip -> { count, resetAt }
 
@@ -225,7 +227,7 @@ const rateLimitMap = new Map(); // ip -> { count, resetAt }
  * A correct passphrase is itself proof the caller is entitled to submit, so there is nothing left
  * to rate-limit; throttling it protects nobody.
  */
-function perIpLimited(ip) {
+function perIpLimited(ip, max = RATE_LIMIT_MAX) {
   const now = Date.now();
   let entry = rateLimitMap.get(ip);
   if (!entry || now > entry.resetAt) {
@@ -233,7 +235,7 @@ function perIpLimited(ip) {
     rateLimitMap.set(ip, entry);
   }
   entry.count++;
-  return entry.count > RATE_LIMIT_MAX;
+  return entry.count > max;
 }
 
 /** Per-IP OR the spoof-proof global counter. For failure paths only. */
@@ -281,27 +283,35 @@ setInterval(() => {
   for (const [ip, entry] of rateLimitMap) if (now > entry.resetAt) rateLimitMap.delete(ip);
 }, 30 * 60 * 1000).unref();
 
-/* 🔺 `X-Forwarded-For` IS CLIENT-SUPPLIED AND THIS SERVER CANNOT VALIDATE IT.
+/* 🔺 KEYED ON WHAT CLOUDFLARE SAYS, NEVER ON `X-Forwarded-For`.
  *
- * This bridge sits behind NetBird's hosted reverse proxy, whose egress address is not something we
- * can pin here, so there is no trustworthy "is this hop the real proxy?" test. That leaves two bad
- * options and one acceptable one:
+ * Every public request comes through the Cloudflare Tunnel. Cloudflare sets `CF-Connecting-IP` itself
+ * and replaces whatever a client sent under that name, while a client's own `X-Forwarded-For` stays in
+ * front of the real address: keyed on that, a fresh value per request got a fresh bucket, and
+ * `POST /draft`, which has no other limit, had none. Only a mesh peer can set the header here.
  *
- *   - Trust XFF  → an attacker sends a fresh value per request and gets a fresh bucket each time,
- *                  i.e. unlimited guessing. (This estate has already been bitten by exactly this:
- *                  XFF spoofing past per-IP limits is what made LibreChat's :3080 urgent.)
- *   - Ignore XFF → every public request arrives from the proxy, collapses to ONE bucket, and five
- *                  attempts lock out every legitimate user at once.
+ * An IPv6 client is counted by its /64, one network's block: by its full address, a single line would
+ * have 2^64 buckets. Many lines are handed a /56 or a /48, so `clientSite()` counts the /48 too, with
+ * room for the honest neighbours in it.
  *
- * So per-IP bucketing is kept as a best-effort courtesy (it separates honest users from each other
- * and costs nothing), and the ACTUAL brute-force control is the global counter below, which no
- * header can influence. Read `rateLimited()` with that split in mind: per-IP is UX, global is
- * security. Do not "fix" this by deleting the global limiter because per-IP looks sufficient.
+ * For guesses at the passphrase the control that holds is still the global counter: `rateLimited()`.
  */
 function clientIp(req) {
-  const xff = req.headers["x-forwarded-for"];
-  if (xff) return `xff:${String(xff).split(",")[0].trim()}`;
-  return req.socket.remoteAddress || "unknown";
+  const cf = req.headers["cf-connecting-ip"];
+  if (!cf) return req.socket.remoteAddress || "unknown";
+  return `cf:${net.isIPv6(cf) ? ipv6Block(cf, 4) : cf}`;
+}
+
+/** The /48 an IPv6 client is in, or "" for any other. */
+function clientSite(req) {
+  const cf = req.headers["cf-connecting-ip"];
+  return cf && net.isIPv6(cf) ? `cf:${ipv6Block(cf, 3)}` : "";
+}
+
+function ipv6Block(ip, groups) {
+  const [head, tail] = ip.split("::").map((part) => (part ? part.split(":") : []));
+  const all = tail ? [...head, ...Array(8 - head.length - tail.length).fill("0"), ...tail] : head;
+  return `${all.slice(0, groups).map((g) => parseInt(g, 16).toString(16)).join(":")}::/${groups * 16}`;
 }
 
 /* ── Caller identity ───────────────────────────────────────────────────────────────────────────
@@ -829,7 +839,7 @@ function sendJson(res, status, obj) {
   res.end(JSON.stringify(obj));
 }
 
-/** The request handler. `publicFacing` marks the listener NetBird exposes to the internet. */
+/** The request handler. `publicFacing` marks the listener the Cloudflare Tunnel exposes to the internet. */
 function makeHandler({ publicFacing }) {
   return async (req, res) => {
   try {
@@ -902,7 +912,8 @@ function makeHandler({ publicFacing }) {
       // Per-IP ONLY here, deliberately: this route has no passphrase, so there is no "correct"
       // request to protect — but it also must not inherit the global failure lockout, or a
       // passphrase guesser would take drafting down for everyone as a side effect.
-      if (perIpLimited(clientIp(req))) {
+      const site = clientSite(req);
+      if (perIpLimited(clientIp(req)) || (site && perIpLimited(site, SITE_LIMIT_MAX))) {
         return sendJson(res, 429, { error: "too many attempts, try again later" });
       }
       const body = JSON.parse((await readBody(req)) || "{}");
@@ -997,7 +1008,7 @@ srv.listen(PORT, () => console.log(
 if (PUBLIC_PORT) {
   const pubSrv = createListener({ publicFacing: true });
   pubSrv.listen(PUBLIC_PORT, () => console.log(
-    `bridge: listening on :${pubSrv.address().port} (internet-facing via NetBird, /mcp refused)`,
+    `bridge: listening on :${pubSrv.address().port} (internet-facing via the Cloudflare Tunnel, /mcp refused)`,
   ));
 }
 

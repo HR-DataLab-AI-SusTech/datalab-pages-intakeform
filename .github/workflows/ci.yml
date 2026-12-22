@@ -63,6 +63,9 @@ jobs:
           npm ci --prefix bridge --omit=dev --no-audit --no-fund
           node bridge/stop-test.mjs
 
+      - name: a visitor cannot choose who the draft limit counts them as
+        run: node bridge/limit-test.mjs
+
       - name: shellcheck, and there is something to check
         run: |
           set -eu

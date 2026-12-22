@@ -71,7 +71,7 @@ curl -s -X POST localhost:3458/mcp -H 'content-type: application/json' \
 curl -s -o /dev/null -w '%{http_code}\n' -X OPTIONS localhost:3458/mcp
 
 # 🔺 AND THE LISTENER SPLIT, which is the check that matters now the endpoint is public.
-# 3459 is what NetBird publishes; /mcp must be gone there for EVERY method, not just OPTIONS.
+# 3459 is what the Cloudflare Tunnel publishes; /mcp must be gone there for EVERY method, not just OPTIONS.
 curl -s -o /dev/null -w 'mesh   /mcp -> %{http_code}\n' -X POST localhost:3458/mcp \
   -H 'content-type: application/json' -d '{"jsonrpc":"2.0","id":1,"method":"tools/list"}'   # 200
 curl -s -o /dev/null -w 'public /mcp -> %{http_code}\n' -X POST localhost:3459/mcp \
@@ -100,18 +100,17 @@ submitter email addresses.
 | Listener | Port | Reached by | Serves |
 | --- | --- | --- | --- |
 | mesh | `BRIDGE_PORT` (3458) | LibreChat, Claude Code, over the mesh | every route, `/mcp` included |
-| public | `BRIDGE_PUBLIC_PORT` (3459) | NetBird's reverse proxy, from the internet | browser REST routes; `/mcp` is **404** |
+| public | `BRIDGE_PUBLIC_PORT` (3459) | the Cloudflare Tunnel, from the internet | browser REST routes; `/mcp` is **404** |
 
-⚠️ **Both are bound to the host's mesh IP in compose** — "public" means NetBird forwards to it, never
+⚠️ **Both are bound to the host's mesh IP in compose** — "public" means the tunnel forwards to it, never
 that the port is on `0.0.0.0`. ⚠️ **The split is a separate socket on purpose.** Deciding it per
-request would mean trusting `X-Forwarded-For`, which a client can set: fine for rate limiting, unfit
-for authorization. Set `BRIDGE_PUBLIC_PORT=0` to go back to mesh-only.
+request would mean trusting a header: fine for rate limiting, unfit for authorization. Set `BRIDGE_PUBLIC_PORT=0` to go back to mesh-only.
 
 ## Routes
 
 | Route | Auth | Notes |
 | --- | --- | --- |
-| `POST /draft` | none | Drafting must work before anyone has a passphrase. Rate-limited anyway — it is a public unauthenticated write. |
+| `POST /draft` | none | Drafting must work before anyone has a passphrase. Rate-limited anyway, 5 per client in 10 minutes and 20 per IPv6 /48 — it is a public unauthenticated write. |
 | `GET /draft/:id` | none | Resume. Used by the chat agent; the **web form does not need it** — it already survives a refresh via `sessionStorage`. |
 | `POST /submit` | `X-Intake-Passphrase` | Finalises, and files into Compass if a token is configured. |
 | `GET /healthz` | none | For the container healthcheck. |
@@ -133,11 +132,10 @@ Kept because each one presents as something other than what it is.
 
 ## Two things not to "simplify" later
 
-🔺 **The global failed-attempt counter is the real brute-force control, not the per-IP one.**
-`X-Forwarded-For` is client-supplied and this server cannot validate it, so per-IP bucketing is
-best-effort UX only. Deleting the global counter because per-IP looks sufficient reopens unlimited
-guessing against the single shared passphrase — which is the *only* authentication this endpoint
-has. Deleting the per-IP one instead is harmless.
+🔺 **Keep both limits.** The per-client one counts by `CF-Connecting-IP`, which Cloudflare sets and a
+client cannot (`X-Forwarded-For` it can), and is the only limit on `POST /draft`. The global
+failed-attempt counter bounds guesses at the single shared passphrase from many addresses at once,
+which no per-client limit does. `limit-test.mjs` holds the first.
 
 🔺 **Do not swap the hand-rolled MCP layer for `@modelcontextprotocol/sdk` without a trigger.**
 This server implements MCP-over-HTTP by hand — `initialize` (with real version negotiation),
