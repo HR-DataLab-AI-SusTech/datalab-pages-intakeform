@@ -45,7 +45,7 @@ services:
   bridge:
     # Built by .github/workflows/build.yml from bridge/; the host only pulls. Locally,
     # docker-compose.dev.yml builds it from the checkout instead.
-    image: ghcr.io/hr-datalab-ai-sustech/intake-bridge@sha256:fc271fba2236d5de1a14c3d9de8c7743186f6cb1bb21921959bee45c5c38016c
+    image: ghcr.io/hr-datalab-ai-sustech/intake-bridge@sha256:16225e23df62bff99350aaa463e4925bf4bdd33b9bb553be4311f5a6bc138e3d
     restart: unless-stopped
     # Longer than the 25 s the bridge gives a submission in progress to finish (bridge/server.js, stop()).
     stop_grace_period: 30s
