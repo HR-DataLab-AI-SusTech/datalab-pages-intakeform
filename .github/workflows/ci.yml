@@ -66,6 +66,21 @@ jobs:
       - name: a visitor cannot choose who the draft limit counts them as
         run: node bridge/limit-test.mjs
 
+      - name: a submission sent again is stored once, with one review PR
+        run: |
+          set -eu
+          name="intake-retry-$$"
+          docker run -d --rm --name "$name" -e POSTGRES_PASSWORD=test -p 127.0.0.1::5432 \
+            postgres:17-alpine@sha256:cc4e2396139bef278ab10859a6c70354cdf388d845381a01ca0aadce12f104c0 >/dev/null
+          trap 'docker rm -f "$name" >/dev/null 2>&1' EXIT
+          i=0
+          until docker exec "$name" pg_isready -U postgres -q 2>/dev/null; do
+            i=$((i + 1)); [ "$i" -lt 60 ] || { echo "❌ postgres did not start"; exit 1; }; sleep 0.5
+          done
+          sleep 2 # the image restarts postgres once after its first init
+          port=$(docker port "$name" 5432/tcp | head -1 | sed 's/.*://')
+          TEST_DATABASE_URL="postgres://postgres:test@127.0.0.1:$port/postgres" node bridge/retry-test.mjs
+
       - name: shellcheck, and there is something to check
         run: |
           set -eu

@@ -7,6 +7,7 @@ import {
   markSubmitted,
   setSending,
 } from './submission.js';
+import { clearAttempt, submissionId } from './attempt.js';
 import { generateMarkdown } from './markdownGenerator.js';
 import { generateCsv } from './csvGenerator.js';
 import { downloadMarkdown, downloadCsv } from './downloadHandler.js';
@@ -143,6 +144,7 @@ export function renderSummary(container) {
     }
     clearState();
     clearSubmitted();
+    clearAttempt();
     goToPage(0);
   });
   downloadSection.appendChild(startOverBtn);
@@ -292,7 +294,7 @@ async function submitIntake(passphraseInput) {
         'Content-Type': 'application/json',
         'X-Intake-Passphrase': passphrase,
       },
-      body: JSON.stringify({ answers }),
+      body: JSON.stringify({ draft_id: submissionId(answers), answers }),
     });
 
     if (response.status === 403) {

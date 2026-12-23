@@ -47,7 +47,8 @@ const PASSPHRASE = process.env.INTAKE_SUBMIT_PASSPHRASE || "";
 const COMPASS_TOKEN = process.env.COMPASS_GITHUB_TOKEN || "";
 const FORM_CONFIG_PATH = process.env.FORM_CONFIG_PATH || "/app/formConfig.json";
 const COMPASS_REPO = "HR-DataLab-AI-SusTech/compass";
-const COMPASS_API = "https://api.github.com";
+// Overridden by retry-test.mjs only.
+const COMPASS_API = process.env.COMPASS_API_URL || "https://api.github.com";
 
 /* ── CORS ──────────────────────────────────────────────────────────────────────────────────────
  *
@@ -86,7 +87,11 @@ process.on("unhandledRejection", (e) => console.log(`bridge: WARNING unhandled r
 
 const ROW_FIELDS = "id, created_at, updated_at, status, source, submitted_by, answers, project_slug, compass_pr_url";
 
+const UUID_RE = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
+
 async function getIntake(id) {
+  // Anything else makes Postgres raise on the uuid column: no such intake, not a server error.
+  if (!UUID_RE.test(String(id))) return null;
   const { rows } = await pool.query(`SELECT ${ROW_FIELDS} FROM intakes WHERE id = $1`, [id]);
   return rows[0] || null;
 }
@@ -95,7 +100,7 @@ async function getIntake(id) {
  *  submitted) gets a fresh row rather than silently overwriting someone else's submission. */
 async function upsertDraft({ draft_id, answers, source, submitted_by }) {
   const ans = answers && typeof answers === "object" ? answers : {};
-  if (draft_id) {
+  if (UUID_RE.test(String(draft_id))) {
     const { rows } = await pool.query(
       `UPDATE intakes SET answers = $2, updated_at = now(),
          submitted_by = COALESCE($3, submitted_by)
@@ -137,12 +142,27 @@ async function listRecent({ status, limit, submitted_by }) {
   return rows;
 }
 
+const finalizing = new Map(); // id -> the submission under way
+
 /**
- * The one path from a submit request (REST or MCP) to a finalized row. Idempotent by design: a
- * retry against an already-submitted intake that already has a PR returns that PR rather than
- * filing a second one — the guard the task spec calls for against duplicate PRs.
+ * The one path from a submit request (REST or MCP) to a finalized row, once per id. The web form
+ * makes the id itself and sends it again when it got no answer, so a retry finds the first attempt:
+ * finished, it gets that intake and its PR; under way, it waits for the same result; broken off
+ * before the PR, it finishes it. This process is the only writer, so a Map is lock enough, and the
+ * primary key holds across a restart.
  */
-async function finalizeSubmission({ draft_id, answers, submitted_by, source }) {
+async function finalizeSubmission(submission) {
+  const id = UUID_RE.test(String(submission.draft_id)) ? submission.draft_id.toLowerCase() : null;
+  if (!id) return finalizeOnce({ ...submission, draft_id: null });
+  let running = finalizing.get(id);
+  if (!running) {
+    running = finalizeOnce({ ...submission, draft_id: id }).finally(() => finalizing.delete(id));
+    finalizing.set(id, running);
+  }
+  return running;
+}
+
+async function finalizeOnce({ draft_id, answers, submitted_by, source }) {
   let row = draft_id ? await getIntake(draft_id) : null;
 
   if (row && row.status === "submitted" && row.compass_pr_url) {
@@ -162,9 +182,10 @@ async function finalizeSubmission({ draft_id, answers, submitted_by, source }) {
     row = rows[0];
   } else {
     const { rows } = await pool.query(
-      `INSERT INTO intakes (status, source, submitted_by, answers) VALUES ('submitted', $1, $2, $3)
+      `INSERT INTO intakes (id, status, source, submitted_by, answers)
+       VALUES (COALESCE($4::uuid, gen_random_uuid()), 'submitted', $1, $2, $3)
        RETURNING ${ROW_FIELDS}`,
-      [source, submitted_by || null, JSON.stringify(ans)],
+      [source, submitted_by || null, JSON.stringify(ans), draft_id],
     );
     row = rows[0];
   }
@@ -556,16 +577,32 @@ async function fileIntoCompass(row) {
       `${row.submitted_by || "unknown"} — [submissions/${date}-${slug}.md](submissions/${date}-${slug}.md) ` +
       `<!-- ${date} -->`;
 
+    const branch = `intake/${slug}-${row.id.slice(0, 8)}`;
+
+    // 0. An earlier attempt may have got this far and lost its answer.
+    const owner = COMPASS_REPO.split("/")[0];
+    const earlier = await ghApi(
+      `/repos/${COMPASS_REPO}/pulls?state=all&head=${encodeURIComponent(`${owner}:${branch}`)}`);
+    if (earlier.length) return { pr_url: earlier[0].html_url, slug };
+
     // 1. Base branch tip.
     const baseRef = await ghApi(`/repos/${COMPASS_REPO}/git/ref/heads/main`);
     const baseSha = baseRef.object.sha;
 
-    // 2. New branch.
-    const branch = `intake/${slug}-${row.id.slice(0, 8)}`;
-    await ghApi(`/repos/${COMPASS_REPO}/git/refs`, {
-      method: "POST",
-      body: { ref: `refs/heads/${branch}`, sha: baseSha },
-    });
+    // 2. New branch; or one left by an attempt that broke off, started again from main. Only this
+    // bridge writes to it, and no PR has it.
+    try {
+      await ghApi(`/repos/${COMPASS_REPO}/git/refs`, {
+        method: "POST",
+        body: { ref: `refs/heads/${branch}`, sha: baseSha },
+      });
+    } catch (e) {
+      if (!/Reference already exists/.test(e.message)) throw e;
+      await ghApi(`/repos/${COMPASS_REPO}/git/refs/heads/${branch}`, {
+        method: "PATCH",
+        body: { sha: baseSha, force: true },
+      });
+    }
 
     // 3. New submission file.
     await ghApi(`/repos/${COMPASS_REPO}/contents/${submissionPath}`, {

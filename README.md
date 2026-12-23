@@ -397,6 +397,7 @@ src/
       validation.js                 # Per-page required field checks
       progress.js                   # How far a visitor may go: the first missing answer
       submission.js                 # Which answers were submitted, so they are sent once
+      attempt.js                    # The id a set of answers is submitted under, kept for a retry
       stateManager.js               # In-memory + sessionStorage answer store
       markdownGenerator.js          # Converts answers to formatted Markdown
       csvGenerator.js               # Converts answers to CSV with formula protection

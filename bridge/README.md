@@ -137,6 +137,11 @@ client cannot (`X-Forwarded-For` it can), and is the only limit on `POST /draft`
 failed-attempt counter bounds guesses at the single shared passphrase from many addresses at once,
 which no per-client limit does. `limit-test.mjs` holds the first.
 
+**A submission sent again is stored once.** The form makes the id (`draft_id`) and keeps it for a retry, so
+when a reply is lost `/submit` finds the first attempt: finished, under way, or broken off before its PR. A
+request without an id gets a new row each time. Test: `retry-test.mjs`, against a throwaway Postgres
+(`TEST_DATABASE_URL`) and a stand-in for GitHub; `ci.yml` starts both.
+
 🔺 **Do not swap the hand-rolled MCP layer for `@modelcontextprotocol/sdk` without a trigger.**
 This server implements MCP-over-HTTP by hand — `initialize` (with real version negotiation),
 `notifications/initialized`, `ping`, `tools/list`, `tools/call`, batch arrays, `-32700` — over
