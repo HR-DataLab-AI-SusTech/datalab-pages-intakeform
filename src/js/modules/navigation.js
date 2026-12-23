@@ -39,6 +39,9 @@ export function initNavigation() {
       currentPage = allowed;
       pushHistoryState(currentPage, true);
       renderCurrentPage();
+      if (!isPopState && hasAnyValues()) {
+        validatePage(getFormConfig().pages[currentPage]); // why Back stopped here
+      }
       isPopState = false;
     }
   });

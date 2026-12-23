@@ -14,9 +14,18 @@ function load() {
   }
 }
 
-/** The answers in a fixed order, so the same answers always compare equal. */
+/** A short number for these answers, the same in any order: a second copy of the answers themselves
+ *  is not kept. Two 32-bit hashes side by side, so a changed answer does not pass for the old one. */
 function fingerprint(values) {
-  return JSON.stringify(Object.entries(values).sort(([a], [b]) => (a < b ? -1 : 1)));
+  const text = JSON.stringify(Object.entries(values).sort(([a], [b]) => (a < b ? -1 : 1)));
+  let one = 0xdeadbeef;
+  let two = 0x41c6ce57;
+  for (let i = 0; i < text.length; i++) {
+    const code = text.charCodeAt(i);
+    one = Math.imul(one ^ code, 2654435761);
+    two = Math.imul(two ^ code, 1597334677);
+  }
+  return `${(one >>> 0).toString(36)}-${(two >>> 0).toString(36)}-${text.length}`;
 }
 
 export function markSubmitted(values) {
@@ -26,6 +35,27 @@ export function markSubmitted(values) {
   } catch {
     // sessionStorage unavailable — remembered until the page is left
   }
+}
+
+/** Start Over: nothing of the submission stays behind. */
+export function clearSubmitted() {
+  submitted = null;
+  try {
+    sessionStorage.removeItem(KEY);
+  } catch {
+    // ignore
+  }
+}
+
+let sending = false;
+
+/** A request is under way, whatever page the visitor is on meanwhile. */
+export function isSending() {
+  return sending;
+}
+
+export function setSending(value) {
+  sending = value;
 }
 
 /** Whether these very answers were submitted: any change makes them a new submission. */

@@ -395,6 +395,8 @@ src/
       landingRenderer.js            # Landing page with hero, features, CTA
       navigation.js                 # Page switching, step indicator, history API
       validation.js                 # Per-page required field checks
+      progress.js                   # How far a visitor may go: the first missing answer
+      submission.js                 # Which answers were submitted, so they are sent once
       stateManager.js               # In-memory + sessionStorage answer store
       markdownGenerator.js          # Converts answers to formatted Markdown
       csvGenerator.js               # Converts answers to CSV with formula protection
@@ -431,8 +433,8 @@ other; [`CLAUDE.md`](CLAUDE.md) explains what that means for anyone restyling a 
 - **Config-driven rendering** — All questions, options, labels, and UI text live in `formConfig.json`. The renderer reads this config and builds the DOM dynamically. Adding a question means editing one file.
 - **No build step** — Uses native ES modules (`<script type="module">`). No bundler, no transpiler.
 - **No database *in the page*** — form state lives in `sessionStorage` (survives a refresh, cleared when the tab closes), and the download is always a complete deliverable on its own. ⚠️ This bullet used to read "No database" flatly; that stopped being the whole truth when [`bridge/`](bridge/README.md) was added. The *form* still stores nothing server-side, but pressing **Submit** — when it is enabled — posts the answers to that backend. The download-only path never does.
-- **Browser history** — Each page pushes a readable hash to the URL (e.g. `#use-case-description`). Back/forward buttons work. Direct links to specific pages work.
-- **Step validation** — Users can only navigate to pages they've already visited via the step indicator. The Next button validates required fields before advancing.
+- **Browser history** — Each page pushes a readable hash to the URL (e.g. `#use-case-description`). Back/forward buttons work. A direct link opens its page once every required answer before it is given; otherwise it opens the first page with one missing.
+- **Step validation** — A visitor gets as far as the first page with a required answer missing (`progress.js`), by Next, the step indicator, a link, a reload or Back, so only complete answers reach Submit.
 - **CSS custom properties** — All colors, fonts, and spacing are defined as variables in `variables.css`. Rebranding requires editing only that file.
 - **Self-hosted fonts** — Poppins (the HR corporate font) is served from `src/assets/fonts/`. No external requests to Google Fonts or other CDNs.
 - **Accessibility** — ARIA labels, `aria-describedby` on error fields, visually-hidden fieldset legends, `prefers-reduced-motion` support, keyboard-navigable step indicator.

@@ -48,7 +48,6 @@
 .step-circle.disabled {
   opacity: 0.35;
   cursor: not-allowed;
-  pointer-events: none;
 }
 
 .step-circle.completed {

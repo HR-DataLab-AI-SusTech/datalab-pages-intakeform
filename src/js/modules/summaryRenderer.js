@@ -1,6 +1,12 @@
 import { getFormConfig } from '../config/formConfig.js';
 import { getValue, getAllValues, clearState, hasAnyValues } from './stateManager.js';
-import { isSubmitted, markSubmitted } from './submission.js';
+import {
+  clearSubmitted,
+  isSending,
+  isSubmitted,
+  markSubmitted,
+  setSending,
+} from './submission.js';
 import { generateMarkdown } from './markdownGenerator.js';
 import { generateCsv } from './csvGenerator.js';
 import { downloadMarkdown, downloadCsv } from './downloadHandler.js';
@@ -136,6 +142,7 @@ export function renderSummary(container) {
       return;
     }
     clearState();
+    clearSubmitted();
     goToPage(0);
   });
   downloadSection.appendChild(startOverBtn);
@@ -216,17 +223,19 @@ function createSubmitSection() {
   // `btn-on-brand` is the white-fill/red-label pairing built for this background.
   const submitBtn = document.createElement('button');
   submitBtn.className = 'btn btn-on-brand submit-btn';
-  submitBtn.textContent = isSubmitted() ? 'Submitted' : 'Submit';
-  submitBtn.disabled = isSubmitted();
-  submitBtn.setAttribute('aria-label', 'Submit the intake form');
+  showSubmitState(submitBtn);
 
   const statusEl = document.createElement('p');
   statusEl.className = 'submit-status';
   statusEl.setAttribute('role', 'status');
   statusEl.setAttribute('aria-live', 'polite');
+  if (isSubmitted()) {
+    statusEl.textContent = 'Submitted — thank you.';
+    statusEl.classList.add('submit-status-success');
+  }
 
   submitBtn.addEventListener('click', () => {
-    submitIntake({ passphraseInput, submitBtn, statusEl });
+    submitIntake(passphraseInput);
   });
 
   wrapper.appendChild(intro);
@@ -238,7 +247,22 @@ function createSubmitSection() {
   return wrapper;
 }
 
-function setSubmitStatus(statusEl, text, kind) {
+function showSubmitState(submitBtn) {
+  submitBtn.disabled = isSending() || isSubmitted();
+  if (isSending()) {
+    submitBtn.textContent = 'Submitting...';
+  } else {
+    submitBtn.textContent = isSubmitted() ? 'Submitted' : 'Submit';
+  }
+}
+
+/** The review page may have been left and drawn again while a request was under way: what is on the
+ *  page now is what gets the answer, if it is still there. */
+function setSubmitStatus(text, kind) {
+  const statusEl = document.querySelector('.submit-section [role="status"]');
+  if (!statusEl) {
+    return;
+  }
   statusEl.textContent = text;
   statusEl.classList.remove('submit-status-error', 'submit-status-success');
   if (kind) {
@@ -246,19 +270,20 @@ function setSubmitStatus(statusEl, text, kind) {
   }
 }
 
-async function submitIntake({ passphraseInput, submitBtn, statusEl }) {
+async function submitIntake(passphraseInput) {
+  if (isSending() || isSubmitted()) {
+    return;
+  }
   const passphrase = passphraseInput.value;
   if (!passphrase) {
-    setSubmitStatus(statusEl, 'Enter the passphrase before submitting.', 'error');
+    setSubmitStatus('Enter the passphrase before submitting.', 'error');
     return;
   }
 
-  submitBtn.disabled = true;
-  const originalText = submitBtn.textContent;
-  submitBtn.textContent = 'Submitting...';
-  setSubmitStatus(statusEl, '');
   const answers = getAllValues();
-  let done = false;
+  setSending(true);
+  refreshSubmitButton();
+  setSubmitStatus('');
 
   try {
     const response = await fetch(`${BRIDGE_BASE_URL}/submit`, {
@@ -271,27 +296,24 @@ async function submitIntake({ passphraseInput, submitBtn, statusEl }) {
     });
 
     if (response.status === 403) {
-      setSubmitStatus(statusEl, 'Wrong passphrase.', 'error');
+      setSubmitStatus('Wrong passphrase.', 'error');
       return;
     }
     if (response.status === 429) {
-      setSubmitStatus(statusEl, 'Too many attempts, try again later.', 'error');
+      setSubmitStatus('Too many attempts, try again later.', 'error');
       return;
     }
     if (!response.ok) {
-      setSubmitStatus(statusEl, 'Submission failed — please try again later.', 'error');
+      setSubmitStatus('Submission failed — please try again later.', 'error');
       return;
     }
 
     // Stored: the same answers are not sent again, which would open a second review entry.
-    done = true;
     markSubmitted(answers);
     const result = await response.json().catch(() => null);
-    statusEl.textContent = '';
-    statusEl.classList.remove('submit-status-error');
-    statusEl.classList.add('submit-status-success');
-    statusEl.appendChild(document.createTextNode('Submitted — thank you.'));
-    if (result && result.compass_pr_url) {
+    setSubmitStatus('Submitted — thank you.', 'success');
+    const statusEl = document.querySelector('.submit-section [role="status"]');
+    if (statusEl && result && result.compass_pr_url) {
       statusEl.appendChild(document.createTextNode(' '));
       const link = document.createElement('a');
       link.href = result.compass_pr_url;
@@ -302,10 +324,17 @@ async function submitIntake({ passphraseInput, submitBtn, statusEl }) {
     }
     passphraseInput.value = '';
   } catch {
-    setSubmitStatus(statusEl, 'Submission failed — please check your connection and try again.', 'error');
+    setSubmitStatus('Submission failed — please check your connection and try again.', 'error');
   } finally {
-    submitBtn.disabled = done;
-    submitBtn.textContent = done ? 'Submitted' : originalText;
+    setSending(false);
+    refreshSubmitButton();
+  }
+}
+
+function refreshSubmitButton() {
+  const submitBtn = document.querySelector('.submit-btn');
+  if (submitBtn) {
+    showSubmitState(submitBtn);
   }
 }
 
