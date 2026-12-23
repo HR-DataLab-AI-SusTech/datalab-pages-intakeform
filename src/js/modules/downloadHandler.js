@@ -56,6 +56,7 @@ export function downloadMarkdown(markdownString) {
 }
 
 export function downloadCsv(csvString) {
-  const blob = new Blob([csvString], { type: 'text/csv;charset=utf-8' });
+  // The byte order mark tells Excel the file is UTF-8; without it "café" opens as "cafÃ©".
+  const blob = new Blob(['\uFEFF', csvString], { type: 'text/csv;charset=utf-8' });
   downloadBlob(blob, getFilename('csv'));
 }

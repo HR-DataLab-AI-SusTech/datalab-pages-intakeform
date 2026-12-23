@@ -175,12 +175,31 @@
     font-size: var(--font-size-xs);
   }
 
+  /* Eight steps fit any phone: the lines between them give way. At a fixed width the row was wider
+   * than the screen, and its last step, the summary, could not be reached. */
+  .step-indicator {
+    padding: 0;
+  }
+
+  .step:not(:last-child) {
+    flex: 0 1 52px;
+  }
+
   .step-line {
-    width: 20px;
+    flex: 1;
+    width: auto;
+    min-width: 2px;
   }
 
   .btn {
     padding: 10px 20px;
     font-size: var(--font-size-sm);
+  }
+}
+
+@media (width <= 360px) {
+  .step-circle {
+    width: 28px;
+    height: 28px;
   }
 }

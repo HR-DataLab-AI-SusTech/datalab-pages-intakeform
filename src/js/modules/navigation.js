@@ -1,6 +1,7 @@
 import { getFormConfig } from '../config/formConfig.js';
 import { renderPage } from './formRenderer.js';
 import { validatePage } from './validation.js';
+import { furthestPage } from './progress.js';
 import { renderSummary } from './summaryRenderer.js';
 import { renderLanding } from './landingRenderer.js';
 import { setNavigateCallback } from './pageController.js';
@@ -8,7 +9,6 @@ import { hasAnyValues } from './stateManager.js';
 
 let currentPage = 0;
 let totalPages = 0;
-let highestVisited = 0;
 let isPopState = false;
 
 let formContainer;
@@ -34,8 +34,10 @@ export function initNavigation() {
 
   window.addEventListener('popstate', (e) => {
     if (e.state && typeof e.state.page === 'number') {
-      isPopState = true;
-      currentPage = e.state.page;
+      const allowed = Math.min(e.state.page, furthest());
+      isPopState = allowed === e.state.page;
+      currentPage = allowed;
+      pushHistoryState(currentPage, true);
       renderCurrentPage();
       isPopState = false;
     }
@@ -45,11 +47,17 @@ export function initNavigation() {
 
   buildStepIndicator();
 
-  const startPage = getPageFromHash();
-  currentPage = startPage;
-  highestVisited = currentPage;
+  // The steps open up as their answers are given, while typing too.
+  formContainer.addEventListener('input', () => updateStepIndicator(currentPage));
+  formContainer.addEventListener('change', () => updateStepIndicator(currentPage));
+
+  currentPage = Math.min(getPageFromHash(), furthest());
   pushHistoryState(currentPage, true);
   renderCurrentPage();
+}
+
+function furthest() {
+  return furthestPage(getFormConfig().pages);
 }
 
 function getFormPageCount() {
@@ -102,11 +110,20 @@ function pushHistoryState(index, replace) {
 }
 
 function navigateTo(pageIndex) {
-  if (pageIndex >= 0 && pageIndex < totalPages && pageIndex <= highestVisited) {
-    currentPage = pageIndex;
-    pushHistoryState(currentPage, false);
-    renderCurrentPage();
+  if (pageIndex < 0 || pageIndex >= totalPages) {
+    return;
   }
+  if (pageIndex > furthest()) {
+    // Say what is missing here, rather than nothing happening.
+    const page = getFormConfig().pages[currentPage];
+    if (currentPage === furthest() && page.fields) {
+      validatePage(page);
+    }
+    return;
+  }
+  currentPage = pageIndex;
+  pushHistoryState(currentPage, false);
+  renderCurrentPage();
 }
 
 function goToPreviousPage() {
@@ -129,10 +146,7 @@ function goToNextPage() {
   }
 
   if (currentPage < totalPages - 1) {
-    currentPage++;
-    if (currentPage > highestVisited) {
-      highestVisited = currentPage;
-    }
+    currentPage = Math.min(currentPage + 1, furthest());
     pushHistoryState(currentPage, false);
     renderCurrentPage();
   }
@@ -244,6 +258,7 @@ function buildStepIndicator() {
 }
 
 function updateStepIndicator(activeIndex) {
+  const reachable = furthest();
   for (let i = 0; i < totalPages; i++) {
     const circle = stepIndicator.querySelector(`[data-step="${i}"]`);
     if (!circle) {
@@ -258,9 +273,8 @@ function updateStepIndicator(activeIndex) {
       circle.classList.add('completed');
     }
 
-    if (i > highestVisited) {
-      circle.classList.add('disabled');
-    }
+    circle.classList.toggle('disabled', i > reachable);
+    circle.setAttribute('aria-disabled', String(i > reachable));
 
     if (i < totalPages - 1) {
       const line = stepIndicator.querySelector(`[data-line="${i}"]`);

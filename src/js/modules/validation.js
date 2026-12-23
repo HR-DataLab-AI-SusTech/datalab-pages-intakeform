@@ -1,22 +1,10 @@
-import { getValue } from './stateManager.js';
+import { missingFields } from './progress.js';
 
 export function validatePage(page) {
-  const errors = [];
-
-  for (const field of page.fields) {
-    if (!field.required) {
-      continue;
-    }
-
-    const value = getValue(field.id).trim();
-
-    if (!value) {
-      errors.push({
-        fieldId: field.id,
-        message: 'This field is required.',
-      });
-    }
-  }
+  const errors = missingFields(page).map((field) => ({
+    fieldId: field.id,
+    message: 'This field is required.',
+  }));
 
   showErrors(errors);
   announceErrors(errors);

@@ -1,6 +1,7 @@
 import { loadFormConfig, getFormConfig } from './config/formConfig.js';
 import { initNavigation } from './modules/navigation.js';
 import { hasAnyValues } from './modules/stateManager.js';
+import { isSubmitted } from './modules/submission.js';
 
 document.addEventListener('DOMContentLoaded', async () => {
   const container = document.getElementById('form-container');
@@ -33,7 +34,7 @@ document.addEventListener('DOMContentLoaded', async () => {
 });
 
 window.addEventListener('beforeunload', (e) => {
-  if (hasAnyValues()) {
+  if (hasAnyValues() && !isSubmitted()) {
     e.preventDefault();
   }
 });

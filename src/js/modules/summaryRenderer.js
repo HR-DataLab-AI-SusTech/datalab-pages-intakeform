@@ -1,5 +1,6 @@
 import { getFormConfig } from '../config/formConfig.js';
-import { getValue, getAllValues, clearState } from './stateManager.js';
+import { getValue, getAllValues, clearState, hasAnyValues } from './stateManager.js';
+import { isSubmitted, markSubmitted } from './submission.js';
 import { generateMarkdown } from './markdownGenerator.js';
 import { generateCsv } from './csvGenerator.js';
 import { downloadMarkdown, downloadCsv } from './downloadHandler.js';
@@ -25,9 +26,7 @@ export function renderSummary(container) {
   title.tabIndex = -1;
   section.appendChild(title);
 
-  let pageIndex = 0;
-
-  for (const page of formConfig.pages) {
+  for (const [pageIndex, page] of formConfig.pages.entries()) {
     if (page.isSummary || page.isLanding) {
       continue;
     }
@@ -46,9 +45,8 @@ export function renderSummary(container) {
     editBtn.className = 'edit-link';
     editBtn.textContent = summaryPage.editButtonText || 'Edit';
     editBtn.setAttribute('aria-label', `Edit ${page.title}`);
-    const targetPage = pageIndex;
     editBtn.addEventListener('click', () => {
-      goToPage(targetPage);
+      goToPage(pageIndex);
     });
 
     header.appendChild(sectionTitle);
@@ -79,7 +77,6 @@ export function renderSummary(container) {
     }
 
     section.appendChild(sectionEl);
-    pageIndex++;
   }
 
   // Download section
@@ -132,6 +129,12 @@ export function renderSummary(container) {
   startOverBtn.textContent = summaryPage.startOverButtonText || 'Start Over';
   startOverBtn.setAttribute('aria-label', 'Clear all answers and start over');
   startOverBtn.addEventListener('click', () => {
+    if (
+      hasAnyValues() &&
+      !window.confirm('Clear all your answers and start over? This cannot be undone.')
+    ) {
+      return;
+    }
     clearState();
     goToPage(0);
   });
@@ -195,6 +198,13 @@ function createSubmitSection() {
   label.textContent = 'Passphrase';
   label.setAttribute('for', 'intake-submit-passphrase');
 
+  // `download-intro` is the light-on-red text of this panel.
+  const intro = document.createElement('p');
+  intro.className = 'download-intro submit-intro';
+  intro.textContent =
+    'Did the Datalab team give you a passphrase? Then submit your answers online here. ' +
+    'If not, download them above and send the file to your contact at the Datalab.';
+
   const passphraseInput = document.createElement('input');
   passphraseInput.type = 'password';
   passphraseInput.className = 'submit-passphrase';
@@ -206,7 +216,8 @@ function createSubmitSection() {
   // `btn-on-brand` is the white-fill/red-label pairing built for this background.
   const submitBtn = document.createElement('button');
   submitBtn.className = 'btn btn-on-brand submit-btn';
-  submitBtn.textContent = 'Submit';
+  submitBtn.textContent = isSubmitted() ? 'Submitted' : 'Submit';
+  submitBtn.disabled = isSubmitted();
   submitBtn.setAttribute('aria-label', 'Submit the intake form');
 
   const statusEl = document.createElement('p');
@@ -218,6 +229,7 @@ function createSubmitSection() {
     submitIntake({ passphraseInput, submitBtn, statusEl });
   });
 
+  wrapper.appendChild(intro);
   wrapper.appendChild(label);
   wrapper.appendChild(passphraseInput);
   wrapper.appendChild(submitBtn);
@@ -245,6 +257,8 @@ async function submitIntake({ passphraseInput, submitBtn, statusEl }) {
   const originalText = submitBtn.textContent;
   submitBtn.textContent = 'Submitting...';
   setSubmitStatus(statusEl, '');
+  const answers = getAllValues();
+  let done = false;
 
   try {
     const response = await fetch(`${BRIDGE_BASE_URL}/submit`, {
@@ -253,7 +267,7 @@ async function submitIntake({ passphraseInput, submitBtn, statusEl }) {
         'Content-Type': 'application/json',
         'X-Intake-Passphrase': passphrase,
       },
-      body: JSON.stringify({ answers: getAllValues() }),
+      body: JSON.stringify({ answers }),
     });
 
     if (response.status === 403) {
@@ -269,7 +283,10 @@ async function submitIntake({ passphraseInput, submitBtn, statusEl }) {
       return;
     }
 
-    const result = await response.json();
+    // Stored: the same answers are not sent again, which would open a second review entry.
+    done = true;
+    markSubmitted(answers);
+    const result = await response.json().catch(() => null);
     statusEl.textContent = '';
     statusEl.classList.remove('submit-status-error');
     statusEl.classList.add('submit-status-success');
@@ -287,8 +304,8 @@ async function submitIntake({ passphraseInput, submitBtn, statusEl }) {
   } catch {
     setSubmitStatus(statusEl, 'Submission failed — please check your connection and try again.', 'error');
   } finally {
-    submitBtn.disabled = false;
-    submitBtn.textContent = originalText;
+    submitBtn.disabled = done;
+    submitBtn.textContent = done ? 'Submitted' : originalText;
   }
 }
 

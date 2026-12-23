@@ -35,9 +35,13 @@ function renderField(field) {
   wrapper.className = 'form-field';
   wrapper.dataset.fieldId = field.id;
 
-  const label = document.createElement('label');
+  // A group of choices is named by its own legend; a `for` would point at nothing.
+  const isGroup = field.type === 'radio' || field.type === 'checkbox';
+  const label = document.createElement(isGroup ? 'div' : 'label');
   label.className = 'form-label';
-  label.setAttribute('for', field.id);
+  if (!isGroup) {
+    label.setAttribute('for', field.id);
+  }
 
   const qNum = document.createElement('span');
   qNum.className = 'question-number';
@@ -286,6 +290,7 @@ function clearFieldError(fieldId) {
   const input = wrapper.querySelector('.field-error');
   if (input) {
     input.classList.remove('field-error');
+    input.removeAttribute('aria-describedby');
   }
 }
 
