@@ -79,7 +79,9 @@ const FORM_CONFIG_URL = process.env.FORM_CONFIG_URL ||
 if (!DATABASE_URL) { console.error("bridge: INTAKE_DATABASE_URL is empty — refusing to start"); process.exit(1); }
 if (!PASSPHRASE) { console.error("bridge: INTAKE_SUBMIT_PASSPHRASE is empty — refusing to start"); process.exit(1); }
 
-const pool = new Pool({ connectionString: DATABASE_URL });
+// Bounded: every retry of a submission waits for the attempt under way (finalizeSubmission), so a query on a
+// dead connection must end.
+const pool = new Pool({ connectionString: DATABASE_URL, connectionTimeoutMillis: 10_000, query_timeout: 15_000 });
 
 process.on("unhandledRejection", (e) => console.log(`bridge: WARNING unhandled rejection: ${e && e.message}`));
 
@@ -148,7 +150,8 @@ const finalizing = new Map(); // id -> the submission under way
  * The one path from a submit request (REST or MCP) to a finalized row, once per id. The web form
  * makes the id itself and sends it again when it got no answer, so a retry finds the first attempt:
  * finished, it gets that intake and its PR; under way, it waits for the same result; broken off
- * before the PR, it finishes it. This process is the only writer, so a Map is lock enough, and the
+ * before the PR, it finishes it. While one is under way its answers count; the form gives changed answers
+ * an id of their own. This process is the only writer, so a Map is lock enough, and the
  * primary key holds across a restart.
  */
 async function finalizeSubmission(submission) {
@@ -577,7 +580,8 @@ async function fileIntoCompass(row) {
       `${row.submitted_by || "unknown"} — [submissions/${date}-${slug}.md](submissions/${date}-${slug}.md) ` +
       `<!-- ${date} -->`;
 
-    const branch = `intake/${slug}-${row.id.slice(0, 8)}`;
+    // The whole id: the form chooses it, and two that begin alike must not share a branch and its PR.
+    const branch = `intake/${slug}-${row.id}`;
 
     // 0. An earlier attempt may have got this far and lost its answer.
     const owner = COMPASS_REPO.split("/")[0];

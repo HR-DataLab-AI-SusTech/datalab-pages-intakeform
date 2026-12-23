@@ -22,7 +22,7 @@ if (!url) { console.log("❌ TEST_DATABASE_URL is not set"); process.exit(1); }
 const pool = new Pool({ connectionString: url });
 await pool.query(readFileSync(new URL("schema.sql", import.meta.url), "utf8"));
 
-const branches = new Set();
+const branches = new Map(); // name -> the files put on it
 const pulls = [];
 let breakAt = null; // "METHOD fragment": this call fails once
 let slow = 0;
@@ -41,11 +41,21 @@ const github = http.createServer(async (req, res) => {
   if (req.method === "POST" && path.endsWith("/git/refs")) {
     const name = body.ref.slice("refs/heads/".length);
     if (branches.has(name)) return send(422, { message: "Reference already exists" });
-    branches.add(name);
+    branches.set(name, new Set());
     return send(201, {});
   }
-  if (req.method === "PATCH" && path.includes("/git/refs/heads/")) return send(200, {});
-  if (path.includes("/contents/")) return send(200, req.method === "GET" ? { sha: "x", content: Buffer.from("# Todos\n").toString("base64") } : {});
+  if (req.method === "PATCH" && path.includes("/git/refs/heads/")) {
+    if (!body.force) return send(422, { message: "Update is not a fast forward" });
+    branches.get(path.split("/git/refs/heads/")[1]).clear();
+    return send(200, {});
+  }
+  if (path.includes("/contents/")) {
+    if (req.method === "GET") return send(200, { sha: "x", content: Buffer.from("# Todos\n").toString("base64") });
+    const files = branches.get(body.branch);
+    if (files.has(path) && !body.sha) return send(422, { message: "\"sha\" wasn't supplied" });
+    files.add(path);
+    return send(200, {});
+  }
   if (req.method === "POST" && path.endsWith("/pulls")) {
     if (pulls.some((p) => p.head === body.head)) return send(422, { message: "A pull request already exists" });
     const pull = { head: body.head, html_url: `https://example.test/pull/${pulls.length + 1}` };
@@ -115,6 +125,11 @@ try {
     const retried = await submit(body);
     check("a retry opens it", [!!retried.compass_pr_url, (await stored(name)).length, opened(name)], [true, 1, 1]);
   }
+
+  const alike = randomUUID();
+  const twins = [alike, `${alike.slice(0, 8)}${randomUUID().slice(8)}`];
+  for (const id of twins) await submit({ draft_id: id, answers: { q0: "alike" } });
+  check("two intakes whose ids begin alike get a PR each", [new Set((await stored("alike")).map((r) => r.compass_pr_url)).size, opened("alike")], [2, 2]);
 
   const lostUrl = { draft_id: randomUUID(), answers: { q0: "url-lost" } };
   const had = await submit(lostUrl);

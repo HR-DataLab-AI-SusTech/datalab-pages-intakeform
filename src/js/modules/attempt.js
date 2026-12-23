@@ -3,13 +3,13 @@
 // (A file of its own for the reason given in progress.js.)
 const KEY = 'datalab-intake-attempt';
 
-let attempt = load();
+let ids = load(); // the answers' fingerprint -> their id
 
 function load() {
   try {
-    return JSON.parse(sessionStorage.getItem(KEY));
+    return JSON.parse(sessionStorage.getItem(KEY)) || {};
   } catch {
-    return null;
+    return {};
   }
 }
 
@@ -27,23 +27,23 @@ export function fingerprint(values) {
   return `${(one >>> 0).toString(36)}-${(two >>> 0).toString(36)}-${text.length}`;
 }
 
-/** The same id for the same answers, a new one once they change. Undefined in a browser that cannot
+/** The same id for the same answers, also when they are changed and changed back. Undefined in a browser that cannot
  *  make one: the bridge then makes its own. */
 export function submissionId(values) {
   const print = fingerprint(values);
-  if (!attempt || attempt.print !== print) {
-    attempt = { print, id: globalThis.crypto?.randomUUID?.() };
+  if (!ids[print]) {
+    ids[print] = globalThis.crypto?.randomUUID?.();
     try {
-      sessionStorage.setItem(KEY, JSON.stringify(attempt));
+      sessionStorage.setItem(KEY, JSON.stringify(ids));
     } catch {
       // sessionStorage unavailable — remembered until the page is left
     }
   }
-  return attempt.id;
+  return ids[print];
 }
 
 export function clearAttempt() {
-  attempt = null;
+  ids = {};
   try {
     sessionStorage.removeItem(KEY);
   } catch {
