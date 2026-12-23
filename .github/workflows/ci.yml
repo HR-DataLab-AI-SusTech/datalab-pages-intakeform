@@ -70,7 +70,7 @@ jobs:
         run: |
           set -eu
           name="intake-retry-$$"
-          docker run -d --rm --name "$name" -e POSTGRES_PASSWORD=test -p 127.0.0.1::5432 \
+          docker run -d --rm --name "$name" -e POSTGRES_PASSWORD=test \
             postgres:17-alpine@sha256:cc4e2396139bef278ab10859a6c70354cdf388d845381a01ca0aadce12f104c0 >/dev/null
           trap 'docker rm -f "$name" >/dev/null 2>&1' EXIT
           i=0
@@ -78,8 +78,11 @@ jobs:
             i=$((i + 1)); [ "$i" -lt 60 ] || { echo "❌ postgres did not start"; exit 1; }; sleep 0.5
           done
           sleep 2 # the image restarts postgres once after its first init
-          port=$(docker port "$name" 5432/tcp | head -1 | sed 's/.*://')
-          TEST_DATABASE_URL="postgres://postgres:test@127.0.0.1:$port/postgres" node bridge/retry-test.mjs
+          # Beside the database, in its network: this step also runs inside ci-local's container, where a port
+          # published on the machine is out of reach.
+          docker run --rm --network "container:$name" -v "$PWD:/w:ro" -w /w \
+            -e TEST_DATABASE_URL=postgres://postgres:test@127.0.0.1:5432/postgres \
+            node:22-alpine@sha256:c610fcdfb1d5b4740dd70c284ed3cb16bb857e0f7166196e36a5501df7a3aa32 node bridge/retry-test.mjs
 
       - name: shellcheck, and there is something to check
         run: |
