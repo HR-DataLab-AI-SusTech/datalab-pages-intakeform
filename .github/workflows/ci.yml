@@ -86,6 +86,9 @@ jobs:
               npm ci --prefix bridge --omit=dev --no-audit --no-fund --silent
               node bridge/retry-test.mjs'
 
+      - name: the deploy's smoke test passes on a good bridge and fails on a broken one
+        run: ./test-smoke-reconcile.sh
+
       - name: shellcheck, and there is something to check
         run: |
           set -eu
