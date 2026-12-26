@@ -27,7 +27,8 @@ a push: the reconciler checks a commit's signature, never whether it passed.
   deploy it: `build.yml` builds its image to GHCR, `docker-compose.yml` pins that image's digest, and
   promoting the pinning commit deploys it: `make ship` pins the built digest, earns the CI receipt and
   promotes (`scripts/promote.py intake-bridge`), asking before each signed push.
-  Locally, `docker-compose.dev.yml` builds it from the checkout instead.
+  Locally, `docker-compose.dev.yml` builds it from the checkout instead. After a deploy the host runs
+  `smoke_reconcile.sh`, once `infrastructure` names it; `test-smoke-reconcile.sh` proves in CI that it can fail.
 
 ### 🔺 CSS and JS can be a deploy out of step with each other — style defensively
 

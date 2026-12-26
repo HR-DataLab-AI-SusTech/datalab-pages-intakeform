@@ -419,7 +419,8 @@ docker/
   Dockerfile                        # nginx:alpine — the dev preview image
   nginx.conf                        # Static file serving config
 docker-compose.yml                  # `bridge` (default) + `web`/`postgres-dev` (profile: dev)
-smoke_reconcile.sh                  # Post-deploy health check, run by lab-reconcile
+smoke_reconcile.sh                  # Would an intake arrive? Run by lab-reconcile after a deploy of the bridge
+test-smoke-reconcile.sh             # Proves in CI that it passes on a good bridge and fails on a broken one
 settings.env                        # The bridge's settings, in the clear (lab-reconcile renders .env from it)
 secrets.toml                        # Value-free map: its 3 secrets live in OpenBao, stacks/intake-bridge (Compass ADR-0054)
 ```
