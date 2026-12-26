@@ -14,6 +14,7 @@ docker run -d --name "$N-pg" --network "$N" -e POSTGRES_PASSWORD=test \
   postgres:17-alpine@sha256:cc4e2396139bef278ab10859a6c70354cdf388d845381a01ca0aadce12f104c0 >/dev/null
 docker run -d --name "$N-github" --network "$N" "$N" node -e '
   require("node:http").createServer((q, r) => {
+    if (q.headers.authorization === "Bearer hang") return; // accepts, and never answers
     r.writeHead(q.headers.authorization === "Bearer good" ? 200 : 401); r.end("{}"); }).listen(80);' >/dev/null
 sql() { docker exec -i "$N-pg" psql -qX -v ON_ERROR_STOP=1 -h 127.0.0.1 -U postgres "$@"; } # TCP: not its first init
 for _ in $(seq 120); do sql -c 'SELECT 1' >/dev/null 2>&1 && break; sleep 0.5; done
@@ -100,6 +101,8 @@ app COMPASS_API_URL=http://127.0.0.1:1
 expect 0 "says it when GitHub is down" "note not this stack, not checked: GitHub takes the token"
 GITHUB_TO_HOST=503 expect 0 "says it when GitHub answers this host with an error of its own" "note not this stack, not checked: GitHub takes the token"
 GITHUB_TO_HOST=200 expect 1 "fails when GitHub answers this host and not the bridge" "FAIL GitHub takes the token that files an intake: it answers this host"
+app COMPASS_GITHUB_TOKEN=hang
+GITHUB_TO_HOST=200 expect 0 "says it when GitHub's API hangs and its front page answers" "files an intake: GitHub answers, its API does not"
 app COMPASS_GITHUB_TOKEN=expired
 expect 1 "fails when GitHub refuses the token" "files an intake: HTTP 401"
 app COMPASS_GITHUB_TOKEN=$'do-not-print\nme'

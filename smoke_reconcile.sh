@@ -72,9 +72,10 @@ const database = async () => {
 const github = async () => {
   const what = "GitHub takes the token that files an intake";
   if (!env.COMPASS_GITHUB_TOKEN) return bad(what, "there is none");
+  const api = env.COMPASS_API_URL || "https://api.github.com";
   for (const path of ["pulls?per_page=1", "git/ref/heads/main"]) {
     try {
-      const r = await ask(`${env.COMPASS_API_URL || "https://api.github.com"}/repos/HR-DataLab-AI-SusTech/compass/${path}`, {
+      const r = await ask(`${api}/repos/HR-DataLab-AI-SusTech/compass/${path}`, {
         headers: { authorization: `Bearer ${env.COMPASS_GITHUB_TOKEN}`, accept: "application/vnd.github+json" } });
       if (r.ok) continue;
       const theirs = r.status >= 500 || r.status === 429 || r.headers.get("x-ratelimit-remaining") === "0" || r.headers.has("retry-after");
@@ -82,6 +83,8 @@ const github = async () => {
     } catch (e) {
       // Anything but no answer means the request itself cannot be made with this token.
       if (e.message !== "fetch failed" && e.name !== "TimeoutError") return bad(what, e.name);
+      // Its front page answers here: the way out is fine, and the API is what hangs.
+      if (await ask(`${api}/`).then(() => true, () => false)) return note(what, "GitHub answers, its API does not");
       githubSilent = 2; // whose fault that is, the host finds out below
       return;
     }
