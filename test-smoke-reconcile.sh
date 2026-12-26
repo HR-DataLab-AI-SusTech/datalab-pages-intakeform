@@ -38,6 +38,7 @@ FAKE
 cat >"$tmp/curl" <<'FAKE'
 #!/usr/bin/env bash
 url=${*: -1}
+if [ "$url" = https://api.github.com/ ]; then printf %s "${GITHUB_TO_HOST:-000}"; exit 0; fi
 exec "$REAL_DOCKER" exec "$APP" wget -qO- "http://127.0.0.1:${url##*:}"
 FAKE
 chmod +x "$tmp/docker" "$tmp/curl"
@@ -83,7 +84,7 @@ no_intake
 PINNED=old expect 1 "fails on an old image" "FAIL the bridge runs the image"
 
 app "INTAKE_DATABASE_URL=postgres://bridge:do-not-print@$N-pg:1/postgres"
-expect 0 "says it when the database is down" "note not this stack, not checked: the bridge may read and write its table: ECONNREFUSED"
+expect 0 "says it when the database is down" "note not this stack, not checked: the bridge may read and write its table: the database is down, or its address is wrong: ECONNREFUSED"
 app "INTAKE_DATABASE_URL=postgres://bridge:wrong-do-not-print@$N-pg:5432/postgres"
 expect 1 "fails when the database refuses the login" "its table: 28P01"
 app "INTAKE_DATABASE_URL=postgres://bridge:do-not-print@no-such-host.invalid:5432/postgres"
@@ -97,6 +98,8 @@ expect 1 "fails when a query does not fit the table" "FAIL the tools read the ta
 
 app COMPASS_API_URL=http://127.0.0.1:1
 expect 0 "says it when GitHub is down" "note not this stack, not checked: GitHub takes the token"
+GITHUB_TO_HOST=503 expect 0 "says it when GitHub answers this host with an error of its own" "note not this stack, not checked: GitHub takes the token"
+GITHUB_TO_HOST=200 expect 1 "fails when GitHub answers this host and not the bridge" "FAIL GitHub takes the token that files an intake: it answers this host"
 app COMPASS_GITHUB_TOKEN=expired
 expect 1 "fails when GitHub refuses the token" "files an intake: HTTP 401"
 app COMPASS_GITHUB_TOKEN=$'do-not-print\nme'
@@ -116,4 +119,6 @@ expect 1 "fails when the form's site may not read the answer" "the browser would
 app BRIDGE_PUBLIC_PORT=0
 expect 1 "fails when the public port is closed" "FAIL the public port answers"
 app INTAKE_SUBMIT_PASSPHRASE=
+started=$SECONDS
 expect 1 "fails when the bridge does not start" "FAIL the mesh port answers"
+[ $((SECONDS - started)) -lt 25 ] || { echo "FAIL it waited $((SECONDS - started)) s, not the 10 it was given"; exit 1; }

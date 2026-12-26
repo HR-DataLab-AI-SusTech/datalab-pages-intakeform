@@ -18,7 +18,8 @@ cid=$(docker compose ps -q bridge)
 check "the bridge runs the image docker-compose.yml pins" \
   [ "$(docker inspect -f '{{.Config.Image}}' "$cid")" = "$(docker compose config --images bridge)" ]
 answers() { curl -fsS --noproxy '*' --max-time 5 "http://$(docker compose port bridge "$1")/healthz"; }
-for _ in $(seq "${SMOKE_WAIT:-30}"); do answers 3458 >/dev/null 2>&1 && break; sleep 1; done
+until=$((SECONDS + ${SMOKE_WAIT:-30})) # by the clock: one try can take seconds
+until answers 3458 >/dev/null 2>&1 || [ "$SECONDS" -ge "$until" ]; do sleep 1; done
 check "the mesh port answers (the chat app's)" answers 3458
 check "the public port answers (the tunnel's)" answers 3459
 # Mounted alone, so a container that was not restarted keeps the old file. It is asked for when GitHub Pages is down.
@@ -28,7 +29,7 @@ check "the bridge holds this commit's copy of the form" same_form
 # An error's message can quote a header or an address, and so a secret: only its name, code or status is printed.
 js=$(cat <<'JS'
 const { Client } = require("pg"), env = process.env;
-let failed = 0;
+let failed = 0, githubSilent = 0;
 const ok = (what) => console.log(`smoke: ok   ${what}`);
 const note = (what, why) => console.log(`smoke: note not this stack, not checked: ${what}: ${why}`);
 const bad = (what, why) => { failed = 1; console.log(`smoke: FAIL ${what}: ${why}`); };
@@ -60,7 +61,7 @@ const database = async () => {
   } catch (e) {
     // No answer, starting, stopping or full: the database's. A refused login, a missing name or table: ours.
     const theirs = ["ECONNREFUSED", "ECONNRESET", "ETIMEDOUT", "EHOSTUNREACH", "ENETUNREACH", "EAI_AGAIN", "57P01", "57P02", "57P03", "53300"];
-    if (theirs.includes(e.code) || /timeout|terminated/i.test(e.message)) return note(what, e.code || "timeout");
+    if (theirs.includes(e.code) || /timeout|terminated/i.test(e.message)) return note(what, `the database is down, or its address is wrong: ${e.code || "timeout"}`);
     return bad(what, e.code || e.name);
   } finally { db.end().catch(() => {}); }
   await check("the tools read the table", async () =>
@@ -80,7 +81,9 @@ const github = async () => {
       return (theirs ? note : bad)(what, `HTTP ${r.status}`);
     } catch (e) {
       // Anything but no answer means the request itself cannot be made with this token.
-      return (e.message === "fetch failed" || e.name === "TimeoutError" ? note : bad)(what, e.name);
+      if (e.message !== "fetch failed" && e.name !== "TimeoutError") return bad(what, e.name);
+      githubSilent = 2; // whose fault that is, the host finds out below
+      return;
     }
   }
   ok(what);
@@ -106,9 +109,21 @@ const github = async () => {
     return r.headers.get("access-control-allow-origin") === origin ? "" : "the browser would discard it";
   });
   await Promise.all([database(), github()]);
-  process.exit(failed);
+  process.exit(failed + githubSilent);
 })();
 JS
 )
-timeout -k 5 60 docker compose exec -T bridge node -e "$js" || failed=1
+timeout -k 5 60 docker compose exec -T bridge node -e "$js"
+rc=$?
+[ "$rc" = 0 ] || [ "$rc" = 2 ] || failed=1
+if [ "$rc" = 2 ] || [ "$rc" = 3 ]; then
+  what="GitHub takes the token that files an intake"
+  # Does it answer this host, without the token? Then the way out of the container is broken.
+  if [[ $(curl -s -o /dev/null --max-time 8 -w '%{http_code}' https://api.github.com/) == [234]?? ]]; then
+    echo "smoke: FAIL $what: it answers this host and not the bridge"
+    failed=1
+  else
+    echo "smoke: note not this stack, not checked: $what: GitHub does not answer"
+  fi
+fi
 exit "$failed"
