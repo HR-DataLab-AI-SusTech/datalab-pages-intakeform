@@ -373,7 +373,7 @@ src/
   config/
     formConfig.json                  # All form content as JSON (edit this!)
   assets/
-    favicon.svg                     # SVG favicon (HR-red rounded mark, white check)
+    favicon.svg                     # SVG favicon, made by Compass scripts/app-icons.py
     fonts/                          # Self-hosted Poppins woff2 files (privacy-safe)
   css/
     fonts.css                       # @font-face declarations for Poppins
